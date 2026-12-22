@@ -266,7 +266,12 @@ function playNext() {
   player.hidden = false;
   player.src = url;
   // Only a click plays an MP3 while the voice is audible: it wins until the next message.
-  player.onplay = () => live.hush();
+  player.onplaying = () => {
+    if (!player.paused) live.hush();
+  };
+  player.onplay = () => {
+    audioPlaying = true; // also when the receiver presses play on the player itself
+  };
   player.onended = playNext;
   player.onerror = () => {
     el('audio-status').textContent = 'An audio file could not be loaded.';

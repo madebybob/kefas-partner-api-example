@@ -26,6 +26,7 @@ export function createLiveAudio({ getToken, onAudible, onHeard }) {
   // The voice stays muted until it starts on a message, so nobody comes in halfway.
   function update() {
     const connected = room?.state === ConnectionState.Connected;
+    if (!connected) speaking = null;
     switched = connected && (switched || speaking !== null);
 
     const before = audible;
@@ -88,7 +89,10 @@ export function createLiveAudio({ getToken, onAudible, onHeard }) {
     try {
       const { url, token } = await getToken();
       if (mine !== run) return;
-      await room.connect(url, token);
+      // An error of LiveKit can carry a 401 or 403 too, but then a new token helps.
+      await room.connect(url, token).catch(() => {
+        throw new Error('Could not connect to LiveKit.');
+      });
       if (mine === run) connectedAt = Date.now();
     } catch (error) {
       if (mine !== run) return;
@@ -146,7 +150,6 @@ export function createLiveAudio({ getToken, onAudible, onHeard }) {
 
   // Mute the voice until it starts on its next message, for when an MP3 plays by hand.
   function hush() {
-    if (!audible) return;
     speaking = null;
     switched = false;
     update();
