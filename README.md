@@ -45,7 +45,7 @@ Set `KEFAS_API_URL` to the preview host, for example `https://pr-825.kefas.dev`.
 | [`kefas.js`](kefas.js) | A thin client for the partner API. Note how a `409` on create is treated as success: with an `external_id` the call is idempotent. |
 | [`server.js`](server.js) | The partner backend. It keeps the token, creates the channel (by `external_id`) and meetings (a fresh `external_id` per session), relays text, starts streams, and hands out receiver tokens only for languages of its own channel. |
 | [`public/operator.js`](public/operator.js) | The operator and speaker UI: polls the meeting state every 5 seconds, publishes the microphone over WHIP, sends text. |
-| [`public/receiver.js`](public/receiver.js) | The receiver: loads the history, subscribes to the private channel with pusher-js, catches up after a reconnect, renews its token before it expires (and on a `401`), follows a token rotation to the new channel name, and asks for audio every minute while *Listen* is on. Plays every message once: live, or as its MP3. |
+| [`public/receiver.js`](public/receiver.js) | The receiver: loads the history, subscribes to the private channel with pusher-js, catches up after a reconnect, renews its token before it expires (and on a `401`), follows a token rotation to the new channel name, and asks for audio every minute while *Listen* is on. Plays the live voice while it is audible and the MP3s otherwise, never both at once. |
 | [`public/live-audio.js`](public/live-audio.js) | Live audio over [LiveKit](https://docs.livekit.io/): joins the room when *Listen* is ticked, leaves it when *Listen* is off or the page is hidden, and reconnects with a new token. When there is no live audio, the receiver page plays the MP3s. |
 
 ## Before you take this to production
