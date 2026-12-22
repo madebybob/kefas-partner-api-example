@@ -1,6 +1,8 @@
 // The receiver: follows one channel language. It never sees the organisation
 // token; it asks our own backend for a receiver token and talks to Kefas with that.
 
+import { createLiveAudio } from '/live-audio.js';
+
 const channelLanguageId = new URLSearchParams(location.search).get('cl');
 const receiverRef = getReceiverRef();
 
@@ -13,6 +15,24 @@ let audioWanted = false;
 let audioVoteTimer = null;
 const audioQueue = [];
 let audioPlaying = false;
+
+// Live or MP3, never both at once: while the live voice is audible we hold the MP3s
+// that come in, and play those it did not get to once it stops.
+let lastHeard = ''; // the newest message the live voice spoke; ids sort by time
+let heldMessages = [];
+const live = createLiveAudio({
+  getToken: async () =>
+    (await receiverApi('POST', `/api/receiver/channel-languages/${channelLanguageId}/live-audio/token`)).data,
+  onAudible: audible => {
+    if (audible) return stopMp3s();
+    heldMessages.forEach(message => enqueueAudio(message.voice_message_url));
+    heldMessages = [];
+  },
+  onHeard: id => {
+    if (id > lastHeard) lastHeard = id;
+    heldMessages = heldMessages.filter(message => message.id > lastHeard);
+  },
+});
 
 const el = id => document.getElementById(id);
 
@@ -55,7 +75,9 @@ async function refreshToken() {
   if (pusher && previousChannelName && previousChannelName !== credentials.channel_name) {
     pusher.unsubscribe(previousChannelName);
     subscribe();
+    live.stop(); // the live room has a new name too; the old one stays silent
   }
+  if (audioWanted) live.start(); // does nothing when live audio is already on
 }
 
 // Calls the receiver API with the current token; on 401 it gets a fresh token once.
@@ -74,7 +96,13 @@ async function receiverApi(method, path, body, retry = true) {
     await refreshToken();
     return receiverApi(method, path, body, false);
   }
-  if (!response.ok) throw new Error(`Kefas answered ${response.status} on ${path}.`);
+  if (!response.ok) {
+    if (response.status === 401) live.stop();
+    throw Object.assign(new Error(`Kefas answered ${response.status} on ${path}.`), {
+      status: response.status,
+      retryAfterMs: Number(response.headers.get('Retry-After') ?? 0) * 1000,
+    });
+  }
   return response.json();
 }
 
@@ -143,7 +171,7 @@ function addMessage(message, { playAudio }) {
   messages.set(message.id, { ...known, ...message });
 
   const audioIsNew = message.voice_message_url && !known?.voice_message_url;
-  if (playAudio && audioWanted && audioIsNew) enqueueAudio(message.voice_message_url);
+  if (playAudio && audioWanted && audioIsNew) playMessage(message);
 
   render();
 }
@@ -180,12 +208,19 @@ function render() {
 el('audio-toggle').addEventListener('change', async event => {
   audioWanted = event.target.checked;
   clearInterval(audioVoteTimer);
-  if (audioWanted) audioVoteTimer = setInterval(() => voteForAudio().catch(showError), 60_000);
-  else audioQueue.length = 0;
+  if (audioWanted) {
+    audioVoteTimer = setInterval(() => voteForAudio().catch(showError), 60_000);
+    live.start(); // here, in the click, so the browser allows sound
+  } else {
+    heldMessages = [];
+    live.stop();
+    stopMp3s();
+  }
   await voteForAudio().catch(showError);
 });
 
 // A vote lasts about two minutes, so we repeat it every minute while listening.
+// Live audio needs the vote as well: without one Kefas makes no audio at all.
 async function voteForAudio() {
   try {
     const { data } = await receiverApi('POST', `/api/receiver/channel-languages/${channelLanguageId}/audio`, {
@@ -196,6 +231,19 @@ async function voteForAudio() {
     el('audio-status').textContent = 'No audio available for this language.';
     throw error;
   }
+}
+
+// The MP3 of a message is ready.
+function playMessage(message) {
+  if (message.id <= lastHeard) return; // the live voice spoke it, or is past it
+  if (live.isAudible()) heldMessages.push(message);
+  else enqueueAudio(message.voice_message_url);
+}
+
+function stopMp3s() {
+  audioQueue.length = 0;
+  audioPlaying = false;
+  el('player').pause();
 }
 
 function playNow(url) {
@@ -217,6 +265,13 @@ function playNext() {
   const player = el('player');
   player.hidden = false;
   player.src = url;
+  // Only a click plays an MP3 while the voice is audible: it wins until the next message.
+  player.onplaying = () => {
+    if (!player.paused) live.hush();
+  };
+  player.onplay = () => {
+    audioPlaying = true; // also when the receiver presses play on the player itself
+  };
   player.onended = playNext;
   player.onerror = () => {
     el('audio-status').textContent = 'An audio file could not be loaded.';

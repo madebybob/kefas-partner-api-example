@@ -115,6 +115,7 @@ function matchRoute(method, path) {
 }
 
 const staticFiles = {
+  '/vendor/livekit-client.js': 'node_modules/livekit-client/dist/livekit-client.umd.js',
   '/vendor/pusher.min.js': 'node_modules/pusher-js/dist/web/pusher.min.js',
 };
 

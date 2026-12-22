@@ -7,6 +7,7 @@
     "start": "node --env-file=.env server.js"
   },
   "dependencies": {
+    "livekit-client": "2.15.4",
     "pusher-js": "8.4.0"
   }
 }
